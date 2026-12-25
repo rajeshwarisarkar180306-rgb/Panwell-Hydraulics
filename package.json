@@ -1,0 +1,13 @@
+{
+  "name": "panwell-hydraulics-mvp",
+  "version": "1.0.0",
+  "description": "Industrial hydraulics shop-floor MVP for Panwell Hydraulics: stock, dynamic variants, reorder alerts, machine progress, delay tracking, and dispatch.",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "seed": "node -e \"require('./src/seed').ensureSeeded({ force: true })\""
+  },
+  "engines": {
+    "node": ">=22.5.0"
+  }
+}

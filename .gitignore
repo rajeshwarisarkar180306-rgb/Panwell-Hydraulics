@@ -1,0 +1,16 @@
+# Dependencies
+node_modules/
+
+# Local SQLite database (auto-created & seeded on npm start)
+data/*.db
+data/*.db-shm
+data/*.db-wal
+
+# Logs & OS files
+*.log
+.DS_Store
+Thumbs.db
+
+# Environment variables
+.env
+.env.local

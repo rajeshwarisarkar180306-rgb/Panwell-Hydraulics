@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Panwell Hydraulics — Shop Floor &amp; Stock Control</title>
+  <meta name="description" content="Industrial operations MVP for Panwell Hydraulics to manage raw material stock, custom variants, machine & employee progress, delay reasons, reorder alerts, and dispatch-ready units." />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <div id="sidebar-backdrop" class="sidebar-backdrop hidden" aria-hidden="true"></div>
+
+    <!-- Left Navigation Sidebar -->
+    <aside id="sidebar" class="sidebar" aria-label="Main navigation">
+      <div class="brand-box">
+        <div class="brand-mark" aria-hidden="true">PH</div>
+        <div class="brand-text">
+          <div class="brand-title">Panwell Hydraulics</div>
+          <div class="brand-sub">Factory Control MVP</div>
+        </div>
+        <button id="sidebar-close-btn" class="icon-btn mobile-only" type="button" aria-label="Close menu">✕</button>
+      </div>
+
+      <nav class="nav-list">
+        <button class="nav-btn active" data-route="dashboard" type="button">
+          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/></svg>
+          <span>Dashboard</span>
+        </button>
+
+        <button class="nav-btn" data-route="inventory" type="button">
+          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5M12 22V12"/></svg>
+          <span>Stock &amp; Inventory</span>
+        </button>
+
+        <button class="nav-btn" data-route="machines" type="button">
+          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/></svg>
+          <span>Machines &amp; Work</span>
+          <span id="badge-machines" class="nav-badge badge-red hidden">0</span>
+        </button>
+
+        <button class="nav-btn" data-route="dispatch" type="button">
+          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10 17h4V5H2v12h3m15 0h2v-3.34a4 4 0 0 0-1.17-2.83L19 9h-5v8h1"/><circle cx="7.5" cy="17.5" r="2.5"/><circle cx="17.5" cy="17.5" r="2.5"/></svg>
+          <span>Ready to Dispatch</span>
+          <span id="badge-dispatch" class="nav-badge badge-green hidden">0</span>
+        </button>
+
+        <button class="nav-btn" data-route="reorders" type="button">
+          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><path d="M12 9v4M12 17h.01"/></svg>
+          <span>Reorder Alerts</span>
+          <span id="badge-reorders" class="nav-badge badge-amber hidden">0</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div class="role-card">
+          <label for="role-select" class="role-label">Viewing As (Role)</label>
+          <select id="role-select" class="role-select">
+            <option value="Owner">Owner — Mr. Rajesh</option>
+            <option value="Supervisor">Supervisor — Suresh</option>
+            <option value="Storekeeper">Storekeeper — Prakash</option>
+          </select>
+          <div id="role-hint" class="role-hint">Full view: stock, machines, alerts &amp; dispatch.</div>
+        </div>
+        <div class="db-pill">
+          <span class="dot-green"></span>
+          <span>SQLite saved on disk</span>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Main Workspace -->
+    <div class="main-area">
+      <header class="topbar">
+        <div class="topbar-left">
+          <button id="menu-open-btn" class="icon-btn mobile-only" type="button" aria-label="Open menu">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M3 12h18M3 6h18M3 18h18"/></svg>
+          </button>
+          <div>
+            <h1 id="page-title" class="page-title">Owner Dashboard</h1>
+            <p id="page-subtitle" class="page-subtitle">Today's stock alerts, machine progress, and dispatch queue</p>
+          </div>
+        </div>
+        <div class="topbar-actions">
+          <button id="global-receive-btn" class="btn btn-secondary" type="button">+ Receive Stock</button>
+          <button id="global-quickadd-btn" class="btn btn-primary" type="button">+ Quick Add Spec</button>
+        </div>
+      </header>
+
+      <main id="main-content" class="main-content">
+        <div class="loading-box">Loading Panwell Hydraulics shop floor data…</div>
+      </main>
+    </div>
+  </div>
+
+  <!-- Accessible Modal Container -->
+  <div id="modal-root" class="modal-root hidden" role="dialog" aria-modal="true">
+    <div class="modal-backdrop" id="modal-backdrop"></div>
+    <div class="modal-dialog" id="modal-dialog">
+      <div class="modal-header">
+        <div>
+          <h2 id="modal-title" class="modal-title">Modal</h2>
+          <p id="modal-subtitle" class="modal-subtitle hidden"></p>
+        </div>
+        <button id="modal-close-btn" class="icon-btn" type="button" aria-label="Close modal">✕</button>
+      </div>
+      <div id="modal-body" class="modal-body"></div>
+    </div>
+  </div>
+
+  <!-- Toast Container -->
+  <div id="toast-container" class="toast-container" aria-live="polite"></div>
+
+  <script src="/api.js"></script>
+  <script src="/app.js"></script>
+</body>
+</html>
