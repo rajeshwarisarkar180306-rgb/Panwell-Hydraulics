@@ -17,7 +17,7 @@
         <div class="brand-mark" aria-hidden="true">PH</div>
         <div class="brand-text">
           <div class="brand-title">Panwell Hydraulics</div>
-          <div class="brand-sub">Factory Control MVP</div>
+          <div class="brand-sub">Factory Control</div>
         </div>
         <button id="sidebar-close-btn" class="icon-btn mobile-only" type="button" aria-label="Close menu">✕</button>
       </div>
@@ -60,11 +60,7 @@
             <option value="Supervisor">Supervisor — Suresh</option>
             <option value="Storekeeper">Storekeeper — Prakash</option>
           </select>
-          <div id="role-hint" class="role-hint">Full view: stock, machines, alerts &amp; dispatch.</div>
-        </div>
-        <div class="db-pill">
-          <span class="dot-green"></span>
-          <span>SQLite saved on disk</span>
+          <div id="role-hint" class="role-hint hidden"></div>
         </div>
       </div>
     </aside>
@@ -82,8 +78,8 @@
           </div>
         </div>
         <div class="topbar-actions">
-          <button id="global-receive-btn" class="btn btn-secondary" type="button">+ Receive Stock</button>
-          <button id="global-quickadd-btn" class="btn btn-primary" type="button">+ Quick Add Spec</button>
+          <button id="global-receive-btn" class="btn btn-primary" type="button">+ Receive Stock</button>
+          <button id="global-quickadd-btn" class="hidden" type="button"></button>
         </div>
       </header>
 

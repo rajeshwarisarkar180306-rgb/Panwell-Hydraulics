@@ -157,6 +157,7 @@
 
   async function navigate(route) {
     state.route = route;
+    document.body.dataset.route = route;
     toggleSidebar(false);
     document.querySelectorAll('.nav-btn').forEach(btn => {
       btn.classList.toggle('active', btn.dataset.route === route);
@@ -164,6 +165,7 @@
     const meta = ROUTE_META[route] || ROUTE_META.dashboard;
     document.getElementById('page-title').textContent = meta.title;
     document.getElementById('page-subtitle').textContent = meta.subtitle;
+    document.getElementById('global-receive-btn').classList.toggle('hidden', route !== 'dashboard' && route !== 'inventory');
     await loadAndRenderCurrent();
   }
 
@@ -204,26 +206,8 @@
   function renderDashboard() {
     const d = state.dashboard;
     const k = d.kpis;
-    const hasOut = k.outOfStockCount > 0;
 
     return `
-      ${k.lowStockCount > 0 ? `
-        <div class="alert-banner ${hasOut ? 'critical' : ''}">
-          <div>
-            <div class="alert-banner-title">
-              ${hasOut ? '⚠ Critical Stock Alert: ' : 'Reorder Alert: '}${k.lowStockCount} item${k.lowStockCount === 1 ? '' : 's'} need attention
-            </div>
-            <div class="alert-banner-sub">
-              ${k.outOfStockCount} out of stock · ${k.criticalCount} critical / short for upcoming assemblies · ${k.lowOnlyCount} below reorder level
-            </div>
-          </div>
-          <div class="toolbar-group">
-            <button class="btn btn-secondary" data-action="go" data-route="reorders">Open Reorder Alerts</button>
-            <button class="btn btn-primary" data-action="open-receive-any">Receive Stock</button>
-          </div>
-        </div>
-      ` : ''}
-
       <section class="kpi-grid">
         <button class="kpi-card ${k.outOfStockCount > 0 ? 'kpi-red' : 'kpi-amber'}" data-action="go" data-route="reorders" type="button">
           <div class="kpi-label">Low / Critical Stock</div>
@@ -259,19 +243,18 @@
           <div class="card-header">
             <div>
               <h2 class="card-title">Machines Behind Schedule</h2>
-              <p class="card-desc">Update progress or resolve the delay reason directly</p>
             </div>
             <button class="btn btn-sm btn-secondary" data-action="go" data-route="machines">All 14 Stations →</button>
           </div>
           <div class="simple-list">
             ${d.delayedMachines.length === 0 ? `<div class="empty-state">All machines are running smoothly. No active delays!</div>` :
-              d.delayedMachines.map(m => `
+              d.delayedMachines.slice(0, 4).map(m => `
                 <div class="simple-row">
                   <div class="simple-row-main">
                     <div class="simple-row-title">${esc(m.display_name)} <span class="status-badge st-red">${esc(m.delay_reason || 'Delayed')}</span></div>
                     <div class="simple-row-sub">${esc(m.current_task || '—')} · ${esc(m.employee_name || 'Unassigned')} · ${m.progress_pct}% done</div>
                   </div>
-                  <button class="btn btn-sm btn-primary" data-action="open-progress" data-id="${m.id}">Log Progress</button>
+                  <button class="btn btn-sm btn-secondary" data-action="open-progress" data-id="${m.id}">Log Progress</button>
                 </div>
               `).join('')}
           </div>
@@ -282,22 +265,21 @@
           <div class="card-header">
             <div>
               <h2 class="card-title">Top Items Needing Reorder</h2>
-              <p class="card-desc">1-click Receive Stock when material arrives at store</p>
             </div>
             <button class="btn btn-sm btn-secondary" data-action="go" data-route="reorders">Full Alert List →</button>
           </div>
           <div class="simple-list">
             ${d.reorderAlerts.length === 0 ? `<div class="empty-state">All raw materials are comfortably stocked.</div>` :
-              d.reorderAlerts.map(v => `
+              d.reorderAlerts.slice(0, 4).map(v => `
                 <div class="simple-row">
                   <div class="simple-row-main">
                     <div class="simple-row-title">${esc(v.item_name)} — ${esc(v.label)}</div>
                     <div class="simple-row-sub">
                       <span class="status-badge ${statusBadgeClass(v.status)}">${esc(v.status)}</span>
-                      On hand: <strong class="tabular">${v.qty_on_hand} ${esc(v.unit)}</strong> · Reorder at: ${v.reorder_threshold}${v.upcoming_demand > 0 ? ` · Needed: ${v.upcoming_demand}` : ''}
+                      <strong class="tabular">${v.qty_on_hand} ${esc(v.unit)}</strong> left
                     </div>
                   </div>
-                  <button class="btn btn-sm btn-success" data-action="open-move" data-id="${v.id}" data-type="IN">Receive Stock</button>
+                  <button class="btn btn-sm btn-secondary" data-action="open-move" data-id="${v.id}" data-type="IN">Receive</button>
                 </div>
               `).join('')}
           </div>
@@ -310,7 +292,6 @@
           <div class="card-header">
             <div>
               <h2 class="card-title">Orders Due Soon</h2>
-              <p class="card-desc">Next 5 days of customer commitments</p>
             </div>
           </div>
           <div class="simple-list">
@@ -335,7 +316,6 @@
           <div class="card-header">
             <div>
               <h2 class="card-title">Ready to Dispatch Queue</h2>
-              <p class="card-desc">Completed Powerpacks &amp; Cylinders awaiting truck/challan</p>
             </div>
             <button class="btn btn-sm btn-secondary" data-action="go" data-route="dispatch">Manage Dispatch →</button>
           </div>
@@ -347,7 +327,7 @@
                     <div class="simple-row-title">${esc(o.customer_name)} · <span class="mono">${esc(o.order_no)}</span></div>
                     <div class="simple-row-sub"><span class="status-badge ${o.product_type === 'Powerpack' ? 'st-green' : 'st-blue'}">${esc(o.product_type)}</span> ${esc(o.product_spec)} · Qty ${o.quantity}</div>
                   </div>
-                  <button class="btn btn-sm btn-success" data-action="open-confirm-dispatch" data-id="${o.id}">Dispatch</button>
+                  <button class="btn btn-sm btn-secondary" data-action="open-confirm-dispatch" data-id="${o.id}">Dispatch</button>
                 </div>
               `).join('')}
           </div>
@@ -379,7 +359,8 @@
           <span class="tree-count">${subtreeCount}</span>
         </button>
       `);
-      for (const kid of kids) {
+      const openBranch = [root, ...kids].some(c => String(c.id) === String(state.inv.categoryId));
+      for (const kid of (openBranch ? kids : [])) {
         rows.push(`
           <button class="tree-btn child ${String(state.inv.categoryId) === String(kid.id) ? 'active' : ''}" data-action="pick-cat" data-id="${kid.id}" type="button">
             <span>└ ${esc(kid.name)}</span>
@@ -434,16 +415,15 @@
                 <thead>
                   <tr>
                     <th>Item &amp; Variant Specs</th>
-                    <th>Category</th>
                     <th>On Hand</th>
                     <th>Reorder Lv.</th>
                     <th>Status</th>
-                    <th style="text-align:right">1-Click Actions</th>
+                    <th style="text-align:right">Actions</th>
                   </tr>
                 </thead>
                 <tbody>
                   ${variants.length === 0 ? `
-                    <tr><td colspan="6"><div class="empty-state">No materials match this filter. Try clearing search or click <strong>+ Quick Add / Custom Spec</strong>.</div></td></tr>
+                    <tr><td colspan="5"><div class="empty-state">No materials match this filter. Try clearing search or click <strong>+ Quick Add / Custom Spec</strong>.</div></td></tr>
                   ` : variants.map(v => {
                     const specEntries = Object.entries(v.specs || {});
                     const rowCls = v.status === 'Out of Stock' ? 'row-out' : (v.status === 'Critical' || v.status === 'Low Stock' ? 'row-alert' : '');
@@ -451,10 +431,12 @@
                       <tr class="${rowCls}">
                         <td>
                           <div style="font-weight:700;font-size:15px">${esc(v.item_name)} — ${esc(v.label)}</div>
-                          <div class="simple-row-sub"><span class="mono">${esc(v.sku)}</span>${v.location ? ` · ${esc(v.location)}` : ''}${v.supplier ? ` · ${esc(v.supplier)}` : ''}</div>
-                          ${specEntries.length ? `<div class="spec-list">${specEntries.map(([k, val]) => `<span class="spec-pill"><strong>${esc(k)}:</strong> ${esc(val)}</span>`).join('')}</div>` : ''}
+                          <details class="more">
+                            <summary><span class="mono">${esc(v.sku)}</span> · Details</summary>
+                            <div class="simple-row-sub">${[v.category_path, v.location, v.supplier].filter(Boolean).map(esc).join(' · ')}</div>
+                            ${specEntries.length ? `<div class="spec-list">${specEntries.map(([k, val]) => `<span class="spec-pill"><strong>${esc(k)}:</strong> ${esc(val)}</span>`).join('')}</div>` : ''}
+                          </details>
                         </td>
-                        <td><span class="status-badge st-slate">${esc(v.category_path)}</span></td>
                         <td>
                           <div class="qty-big">${v.qty_on_hand} <span style="font-size:13px;font-weight:500;color:var(--text-muted)">${esc(v.unit)}</span></div>
                           ${v.upcoming_demand > 0 ? `<div class="simple-row-sub">Needed: <strong>${v.upcoming_demand}</strong></div>` : ''}
@@ -468,8 +450,8 @@
                           <div class="actions-cell">
                             <button class="btn btn-sm btn-success" data-action="open-move" data-id="${v.id}" data-type="IN">Receive</button>
                             <button class="btn btn-sm btn-secondary" data-action="open-move" data-id="${v.id}" data-type="OUT">Issue</button>
-                            <button class="btn btn-sm ${v.needs_reorder_flag ? 'btn-flag-active' : 'btn-danger-outline'}" data-action="toggle-reorder" data-id="${v.id}" data-flag="${v.needs_reorder_flag ? 0 : 1}" title="Flag or unflag for reorder">
-                              ${v.needs_reorder_flag ? 'Flagged' : 'Needs Reorder'}
+                            <button class="btn btn-sm ${v.needs_reorder_flag ? 'btn-flag-active' : 'btn-secondary'}" aria-label="${v.needs_reorder_flag ? 'Remove reorder flag' : 'Flag for reorder'}" data-action="toggle-reorder" data-id="${v.id}" data-flag="${v.needs_reorder_flag ? 0 : 1}" title="Flag or unflag for reorder">
+                              ⚑
                             </button>
                           </div>
                         </td>
@@ -661,33 +643,10 @@
     const cylinders = ready.filter(r => r.product_type === 'Cylinder').reduce((s, r) => s + Number(r.quantity || 1), 0);
 
     return `
-      <section class="kpi-grid" style="grid-template-columns:repeat(auto-fit,minmax(210px,1fr))">
-        <div class="kpi-card kpi-green" style="cursor:default">
-          <div class="kpi-label">Ready Powerpacks</div>
-          <div class="kpi-value">${powerpacks}</div>
-          <div class="kpi-meta">Units cleared for dispatch</div>
-        </div>
-        <div class="kpi-card" style="cursor:default">
-          <div class="kpi-label">Ready Cylinders</div>
-          <div class="kpi-value">${cylinders}</div>
-          <div class="kpi-meta">Units cleared for dispatch</div>
-        </div>
-        <div class="kpi-card kpi-amber" style="cursor:default">
-          <div class="kpi-label">Total Orders Waiting</div>
-          <div class="kpi-value">${ready.length}</div>
-          <div class="kpi-meta">Awaiting challan / vehicle</div>
-        </div>
-        <div class="kpi-card" style="cursor:default">
-          <div class="kpi-label">Dispatched (Recent)</div>
-          <div class="kpi-value">${dd.dispatched.length}</div>
-          <div class="kpi-meta">Recorded delivery challans</div>
-        </div>
-      </section>
-
       <div class="toolbar">
         <div>
-          <h2 class="card-title" style="font-size:18px">Completed Units Waiting for Dispatch</h2>
-          <p class="card-desc">Verify QC notes and press <strong>Confirm Dispatch</strong> when loaded on vehicle</p>
+          <h2 class="card-title" style="font-size:18px">${ready.length} order${ready.length === 1 ? '' : 's'} waiting</h2>
+          <p class="card-desc">${powerpacks} powerpack${powerpacks === 1 ? '' : 's'} · ${cylinders} cylinder${cylinders === 1 ? '' : 's'}</p>
         </div>
         <button class="btn btn-primary" data-action="open-add-dispatch" type="button">+ Mark / Add Ready Unit</button>
       </div>
@@ -780,37 +739,33 @@
             <thead>
               <tr>
                 <th>Material / Spec</th>
-                <th>Why Flagged</th>
+                <th>Status</th>
                 <th>On Hand</th>
-                <th>Upcoming Need</th>
                 <th>Suggested Order</th>
-                <th>Supplier</th>
                 <th style="text-align:right">Actions</th>
               </tr>
             </thead>
             <tbody>
               ${alerts.length === 0 ? `
-                <tr><td colspan="7"><div class="empty-state">Great news! Nothing is below reorder level right now.</div></td></tr>
+                <tr><td colspan="5"><div class="empty-state">Great news! Nothing is below reorder level right now.</div></td></tr>
               ` : alerts.map(v => `
-                <tr class="${v.status === 'Out of Stock' ? 'row-out' : 'row-alert'}">
+                <tr>
                   <td>
                     <div style="font-weight:700">${esc(v.item_name)} — ${esc(v.label)}</div>
-                    <div class="simple-row-sub"><span class="mono">${esc(v.sku)}</span> · ${esc(v.category_path)}</div>
+                    <div class="simple-row-sub"><span class="mono">${esc(v.sku)}</span> · ${esc(v.supplier || 'No supplier')}</div>
                   </td>
                   <td>
                     <span class="status-badge ${statusBadgeClass(v.status)}">${esc(v.status)}</span>
-                    <div class="simple-row-sub" style="margin-top:4px">${esc(v.alert_reasons.join(' · '))}</div>
+                    ${v.alert_reasons.some(r => r !== v.status) ? `<div class="simple-row-sub">${esc(v.alert_reasons.filter(r => r !== v.status).join(' · '))}</div>` : ''}
                     ${v.demand_orders ? `<div class="simple-row-sub">For: <span class="mono">${esc(v.demand_orders)}</span></div>` : ''}
                   </td>
                   <td class="qty-big">${v.qty_on_hand} <span style="font-size:12px;font-weight:500;color:var(--text-muted)">${esc(v.unit)}</span>
                     <div class="simple-row-sub">Min: ${v.reorder_threshold}</div>
                   </td>
-                  <td class="tabular"><strong>${v.upcoming_demand || 0}</strong> ${esc(v.unit)}</td>
                   <td class="tabular">
                     <strong style="font-size:16px;color:var(--primary)">${v.suggested_order_qty} ${esc(v.unit)}</strong>
                     ${v.ordered_qty > 0 ? `<div class="simple-row-sub" style="color:var(--green)">PO Placed: ${v.ordered_qty}</div>` : ''}
                   </td>
-                  <td>${esc(v.supplier || '—')}</td>
                   <td>
                     <div class="actions-cell">
                       <button class="btn btn-sm btn-success" data-action="open-move" data-id="${v.id}" data-type="IN">Receive</button>
