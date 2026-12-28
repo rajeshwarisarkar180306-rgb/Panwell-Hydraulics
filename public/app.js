@@ -12,7 +12,8 @@
   const ROUTE_META = {
     dashboard: { title: 'Owner Dashboard', subtitle: "Today's stock alerts, machine progress, orders due soon, and dispatch queue" },
     inventory: { title: 'Stock & Inventory', subtitle: 'Hierarchical categories, custom HP/tank specs, GRN stock-in & stock-out' },
-    machines: { title: 'Machines & Employee Progress', subtitle: 'M1TR 1–2, CNC 1–2, LATHE 1–6, Surface Grinder, Fabrication & Assembly' },
+    machines: { title: 'Machines & Employee Progress', subtitle: 'Work and progress on each machine' },
+    tracking: { title: 'Order Tracking', subtitle: 'Machine-wise progress and time left for each order' },
     dispatch: { title: 'Ready to Dispatch', subtitle: 'Completed Powerpacks and Cylinders ready for customer delivery' },
     reorders: { title: 'Reorder Alerts', subtitle: 'Auto-calculated low stock, manual flags & upcoming assembly shortages' }
   };
@@ -189,6 +190,9 @@
       } else if (state.route === 'machines') {
         state.machinesData = await API.machines();
         main.innerHTML = renderMachines();
+      } else if (state.route === 'tracking') {
+        state.tracking = await API.tracking();
+        main.innerHTML = renderTracking();
       } else if (state.route === 'dispatch') {
         state.dispatchData = await API.dispatch();
         main.innerHTML = renderDispatch();
@@ -554,7 +558,7 @@
                   <article class="machine-card ${borderCls}">
                     <div class="machine-top">
                       <div>
-                        <div class="machine-name">${esc(m.display_name)}</div>
+                        <div class="machine-name">${esc(m.display_name)} <button class="rename-btn" data-action="rename-machine" data-id="${m.id}" type="button">Rename</button></div>
                         <div class="machine-meta">${m.order_no ? `<span class="mono">${esc(m.order_no)}</span> · ${esc(m.customer_name || '')}` : 'No active order assigned'}</div>
                       </div>
                       <span class="status-badge ${statusBadgeClass(m.status)}">${esc(m.status)}</span>
@@ -565,7 +569,7 @@
                     <div>
                       <div style="display:flex;justify-content:space-between;font-size:13px;font-weight:700;margin-bottom:5px">
                         <span>Progress</span>
-                        <span class="tabular">${m.progress_pct}%</span>
+                        <span class="tabular">${m.pieces_total ? `${m.pieces_done} of ${m.pieces_total} pieces · ` : ''}${m.progress_pct}%</span>
                       </div>
                       <div class="progress-track">
                         <div class="progress-fill ${fillCls}" style="width:${m.progress_pct}%"></div>
@@ -779,6 +783,120 @@
         </div>
       </section>
     `;
+  }
+
+  // ---------- ORDER TRACKING ----------
+  const HOURS_PER_DAY = 8;
+  const hrs = n => `${Math.round(n * 10) / 10} hr`;
+
+  function renderTracking() {
+    const { orders } = state.tracking;
+    if (!orders.length) return '<div class="card"><div class="empty-state">No active orders.</div></div>';
+    return orders.map(o => {
+      const total = o.steps.reduce((t, s) => t + s.est_hours, 0);
+      const done = o.steps.reduce((t, s) => t + s.est_hours * s.done_pct / 100, 0);
+      const left = total - done;
+      const pct = total ? Math.round(done / total * 100) : 0;
+      const open = o.steps.filter(s => s.done_pct < 100);
+      const now = open[0];
+      const next = open[1];
+      return `
+        <article class="card track-card">
+          <div class="machine-top">
+            <div>
+              <div class="machine-name">${esc(o.customer_name)}</div>
+              <div class="simple-row-sub"><span class="mono">${esc(o.order_no)}</span> · ${esc(o.product_spec)} · Qty ${o.quantity} · Due ${esc(fmtDate(o.due_date))}</div>
+            </div>
+            <button class="btn btn-sm btn-secondary" data-action="edit-steps" data-id="${o.id}" type="button">${total ? 'Update' : 'Add machine steps'}</button>
+          </div>
+          ${total ? `
+            <div class="progress-track"><div class="progress-fill" style="width:${pct}%"></div></div>
+            <div class="track-summary">
+              <div><span>Completed</span><strong>${pct}%</strong></div>
+              <div><span>Working on</span><strong>${now ? esc(now.machine_name) : 'All steps done'}</strong></div>
+              <div><span>Next machine</span><strong>${next ? esc(next.machine_name) : '—'}</strong></div>
+              <div><span>Estimated time left</span><strong>${left > 0 ? `${hrs(left)} (about ${Math.ceil(left / HOURS_PER_DAY)} day${left > HOURS_PER_DAY ? 's' : ''})` : '0 hr'}</strong></div>
+            </div>
+            ${now && now.machine_status === 'Delayed' ? `<div class="delay-callout">Delayed on ${esc(now.machine_name)}: ${esc(now.delay_reason || 'see Machines & Work')}. Waiting time is not included in the estimate.</div>` : ''}
+            <ol class="track-steps">
+              ${o.steps.map(s => `<li><span>${esc(s.machine_name)}</span><span class="tabular">${s.done_pct >= 100 ? 'Done' : `${s.done_pct}% done`} · ${hrs(s.est_hours * (100 - s.done_pct) / 100)} left</span></li>`).join('')}
+            </ol>
+          ` : '<div class="simple-row-sub">No machine steps added yet.</div>'}
+        </article>
+      `;
+    }).join('');
+  }
+
+  function openStepsModal(orderId) {
+    const o = state.tracking.orders.find(x => x.id === Number(orderId));
+    const row = (s = {}) => `
+      <div class="step-row">
+        <select class="select" name="machine_id" required aria-label="Machine">
+          <option value="">Machine…</option>
+          ${state.tracking.machines.map(m => `<option value="${m.id}" ${m.id === s.machine_id ? 'selected' : ''}>${esc(m.display_name)}</option>`).join('')}
+        </select>
+        <input class="input" name="est_hours" type="number" min="0.5" step="0.5" required value="${s.est_hours || ''}" aria-label="Total hours" />
+        <input class="input" name="done_pct" type="number" min="0" max="100" required value="${s.done_pct || 0}" aria-label="Percent done" />
+        <button class="icon-btn" type="button" data-remove aria-label="Remove step">✕</button>
+      </div>`;
+    openModal({
+      title: `Machine steps · ${o.order_no}`,
+      subtitle: 'Add machines in the order the work happens',
+      html: `
+        <form id="steps-form">
+          <div class="step-row form-label"><span>Machine</span><span>Total hours</span><span>% done</span><span></span></div>
+          <div id="step-list">${(o.steps.length ? o.steps : [{}]).map(row).join('')}</div>
+          <button class="btn btn-secondary" id="add-step" type="button">+ Add next machine</button>
+          <div class="modal-actions">
+            <button class="btn btn-secondary" type="button" data-action="close-modal">Cancel</button>
+            <button class="btn btn-primary" type="submit">Save</button>
+          </div>
+        </form>`
+    });
+    const form = document.getElementById('steps-form');
+    document.getElementById('add-step').addEventListener('click', () => document.getElementById('step-list').insertAdjacentHTML('beforeend', row()));
+    form.addEventListener('click', e => { if (e.target.closest('[data-remove]')) e.target.closest('.step-row').remove(); });
+    form.addEventListener('submit', async e => {
+      e.preventDefault();
+      const steps = [...document.querySelectorAll('#step-list .step-row')].map(r =>
+        Object.fromEntries([...r.querySelectorAll('[name]')].map(i => [i.name, Number(i.value)])));
+      try {
+        await API.saveSteps(o.id, steps);
+        closeModal();
+        toast('Order steps saved');
+        await loadAndRenderCurrent();
+      } catch (err) {
+        showModalError(err.message);
+      }
+    });
+  }
+
+  function openRenameModal(id) {
+    const m = state.machinesData.machines.find(x => x.id === id);
+    openModal({
+      title: 'Rename machine',
+      maxWidth: '420px',
+      html: `
+        <form id="rename-form">
+          <input class="input" name="name" value="${esc(m.display_name)}" maxlength="40" required aria-label="Machine name" style="width:100%;margin-bottom:14px" />
+          <div class="modal-actions">
+            <button class="btn btn-secondary" type="button" data-action="close-modal">Cancel</button>
+            <button class="btn btn-primary" type="submit">Save</button>
+          </div>
+        </form>`
+    });
+    const form = document.getElementById('rename-form');
+    form.addEventListener('submit', async e => {
+      e.preventDefault();
+      try {
+        await API.renameMachine(id, form.elements.name.value);
+        closeModal();
+        toast('Machine renamed');
+        await loadAndRenderCurrent();
+      } catch (err) {
+        showModalError(err.message);
+      }
+    });
   }
 
   // ---------- MODALS ----------
@@ -1171,6 +1289,8 @@
     const md = state.machinesData;
     const m = md.machines.find(x => x.id === Number(machineId));
     if (!m) return;
+    const orderQty = id => md.activeOrders.find(o => o.id === Number(id))?.quantity;
+    const startTotal = m.pieces_total || orderQty(m.order_id) || 1;
 
     openModal({
       title: `Log Progress — ${m.display_name}`,
@@ -1185,9 +1305,20 @@
             </select>
           </div>
           <div class="form-field">
-            <label class="form-label" for="lp-pct">Progress % (<span id="lp-pct-val">${m.progress_pct}</span>%)</label>
-            <input id="lp-pct" name="progress_pct" type="range" min="0" max="100" step="5" value="${m.progress_pct}" style="min-height:40px;accent-color:var(--primary)" />
+            <label class="form-label" for="lp-total">Total pieces</label>
+            <input id="lp-total" name="pieces_total" type="number" min="1" step="1" class="input" value="${startTotal}" required />
           </div>
+          <div class="form-field full" id="lp-count">
+            <label class="form-label" for="lp-done">Pieces done</label>
+            <input id="lp-done" name="pieces_done" type="number" min="0" step="1" class="input" value="${m.pieces_done ?? Math.floor(m.progress_pct * startTotal / 100)}" />
+          </div>
+          <div class="form-field full" id="lp-single">
+            <span class="form-label">How far is it?</span>
+            <div class="chip-row">
+              ${[['Not started', 0], ['Started', 10], ['Half done', 50], ['Done', 100]].map(([t, v]) => `<button class="chip-btn" type="button" data-pct="${v}">${t}</button>`).join('')}
+            </div>
+          </div>
+          <input id="lp-pct" name="progress_pct" type="hidden" value="${m.progress_pct}" />
           <div class="form-field">
             <label class="form-label" for="lp-emp">Assigned Employee</label>
             <select id="lp-emp" name="employee_id" class="select">
@@ -1238,15 +1369,43 @@
 
     const stSel = document.getElementById('lp-status');
     const pctInput = document.getElementById('lp-pct');
-    const pctVal = document.getElementById('lp-pct-val');
-    pctInput.addEventListener('input', () => { pctVal.textContent = pctInput.value; });
+    const totalInput = document.getElementById('lp-total');
+    const doneInput = document.getElementById('lp-done');
+    const chips = [...document.querySelectorAll('#lp-single [data-pct]')];
+    const sync = () => {
+      const single = Number(totalInput.value) <= 1;
+      document.getElementById('lp-count').classList.toggle('hidden', single);
+      document.getElementById('lp-single').classList.toggle('hidden', !single);
+      doneInput.max = totalInput.value;
+      if (single) doneInput.value = Number(pctInput.value) >= 100 ? 1 : 0;
+      chips.forEach(c => c.classList.toggle('btn-primary', c.dataset.pct === pctInput.value));
+    };
+    const finish = () => {
+      if (stSel.value !== 'Completed') { stSel.value = 'Completed'; stSel.dispatchEvent(new Event('change')); }
+    };
+    chips.forEach(c => c.addEventListener('click', () => {
+      pctInput.value = c.dataset.pct;
+      if (c.dataset.pct === '100') finish();
+      else if (stSel.value === 'Completed' || stSel.value === 'Idle') { stSel.value = 'Running'; stSel.dispatchEvent(new Event('change')); }
+      sync();
+    }));
+    totalInput.addEventListener('input', sync);
+    doneInput.addEventListener('change', () => { if (Number(doneInput.value) >= Number(totalInput.value)) finish(); });
+    document.getElementById('lp-order').addEventListener('change', e => {
+      totalInput.value = orderQty(e.target.value) || 1;
+      doneInput.value = 0;
+      pctInput.value = 0;
+      sync();
+    });
     stSel.addEventListener('change', () => {
       const s = stSel.value;
       document.getElementById('lp-delay-wrap').classList.toggle('hidden', s !== 'Delayed' && s !== 'Maintenance');
       document.getElementById('lp-ready-wrap').classList.toggle('hidden', s !== 'Completed');
-      if (s === 'Completed') { pctInput.value = 100; pctVal.textContent = '100'; }
-      if (s === 'Idle') { pctInput.value = 0; pctVal.textContent = '0'; }
+      if (s === 'Completed') { pctInput.value = 100; doneInput.value = totalInput.value; }
+      if (s === 'Idle') { pctInput.value = 0; doneInput.value = 0; }
+      sync();
     });
+    sync();
 
     document.getElementById('log-progress-form').addEventListener('submit', async (e) => {
       e.preventDefault();
@@ -1260,6 +1419,8 @@
         await API.logProgress(m.id, {
           status,
           progress_pct: Number(fd.get('progress_pct')),
+          pieces_total: Number(fd.get('pieces_total')),
+          pieces_done: Number(fd.get('pieces_done')),
           employee_id: fd.get('employee_id') || null,
           order_id: fd.get('order_id') || null,
           current_task: fd.get('current_task'),
@@ -1539,6 +1700,8 @@
         document.getElementById('main-content').innerHTML = renderMachines();
       } else if (action === 'open-progress') await openLogProgressModal(actionEl.dataset.id);
       else if (action === 'open-new-order') openNewOrderModal();
+      else if (action === 'rename-machine') openRenameModal(Number(actionEl.dataset.id));
+      else if (action === 'edit-steps') openStepsModal(actionEl.dataset.id);
       else if (action === 'open-add-dispatch') await openAddDispatchModal();
       else if (action === 'open-confirm-dispatch') openConfirmDispatchModal(Number(actionEl.dataset.id));
       else if (action === 'open-mark-ordered') openMarkOrderedModal(Number(actionEl.dataset.id), Number(actionEl.dataset.suggested));

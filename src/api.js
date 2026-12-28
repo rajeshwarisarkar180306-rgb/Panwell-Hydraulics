@@ -511,6 +511,19 @@ async function handleApi(req, res, pathname, searchParams) {
       });
     }
 
+    const renameMatch = pathname.match(/^\/api\/machines\/(\d+)$/);
+    if (method === 'PATCH' && renameMatch) {
+      const id = Number(renameMatch[1]);
+      if (!db.prepare('SELECT 1 FROM machines WHERE id = ?').get(id)) return sendError(res, 404, 'Machine station not found.');
+      const name = String((await readJsonBody(req)).display_name || '').trim().slice(0, 40);
+      if (!name) return sendError(res, 400, 'Enter a machine name.');
+      if (db.prepare('SELECT 1 FROM machines WHERE lower(display_name) = lower(?) AND id <> ?').get(name, id)) {
+        return sendError(res, 400, 'Another machine already has this name.');
+      }
+      db.prepare('UPDATE machines SET display_name = ? WHERE id = ?').run(name, id);
+      return sendJson(res, 200, { ok: true });
+    }
+
     const progMatch = pathname.match(/^\/api\/machines\/(\d+)\/progress$/);
     if (method === 'POST' && progMatch) {
       const machineId = Number(progMatch[1]);
@@ -522,7 +535,20 @@ async function handleApi(req, res, pathname, searchParams) {
       const validStatuses = ['Idle', 'Running', 'Delayed', 'Completed', 'Maintenance'];
       if (!validStatuses.includes(status)) return sendError(res, 400, 'Invalid status.');
 
-      const progressPct = Math.max(0, Math.min(100, Math.round(Number(body.progress_pct ?? machine.progress_pct) || 0)));
+      // With a piece count, the percentage is worked out from it
+      let piecesTotal = machine.pieces_total;
+      let piecesDone = machine.pieces_done;
+      let rawPct = body.progress_pct ?? machine.progress_pct;
+      if (body.pieces_total !== undefined) {
+        piecesTotal = Number(body.pieces_total);
+        piecesDone = status === 'Completed' ? piecesTotal : Number(body.pieces_done);
+        if (!Number.isInteger(piecesTotal) || piecesTotal < 1 || !Number.isInteger(piecesDone) || piecesDone < 0 || piecesDone > piecesTotal) {
+          return sendError(res, 400, 'Pieces done must be a whole number, not more than the total.');
+        }
+        if (piecesTotal > 1) rawPct = piecesDone / piecesTotal * 100;
+      }
+      if (status === 'Idle') { piecesTotal = null; piecesDone = null; }
+      const progressPct = Math.max(0, Math.min(100, Math.round(Number(rawPct) || 0)));
       const delayReason = String(body.delay_reason || '').trim();
       const delayNotes = String(body.delay_notes || '').trim();
 
@@ -547,7 +573,7 @@ async function handleApi(req, res, pathname, searchParams) {
         db.prepare(`
           UPDATE machines
           SET order_id = ?, employee_id = ?, current_task = ?, progress_pct = ?,
-              status = ?, delay_reason = ?, delay_notes = ?, target_date = ?, updated_at = datetime('now')
+              status = ?, delay_reason = ?, delay_notes = ?, target_date = ?, pieces_done = ?, pieces_total = ?, updated_at = datetime('now')
           WHERE id = ?
         `).run(
           status === 'Idle' ? null : orderId,
@@ -558,6 +584,8 @@ async function handleApi(req, res, pathname, searchParams) {
           status === 'Delayed' || status === 'Maintenance' ? delayReason : '',
           status === 'Delayed' || status === 'Maintenance' ? delayNotes : '',
           targetDate,
+          piecesTotal > 1 ? piecesDone : null,
+          piecesTotal > 1 ? piecesTotal : null,
           machineId
         );
 
@@ -574,6 +602,14 @@ async function handleApi(req, res, pathname, searchParams) {
           delayNotes || String(body.note || '').trim(),
           loggedBy
         );
+
+        // Keep Order Tracking in step with the machine's progress
+        if (orderId && status !== 'Idle') {
+          db.prepare(`
+            UPDATE order_steps SET done_pct = ?
+            WHERE id = (SELECT id FROM order_steps WHERE order_id = ? AND machine_id = ? AND done_pct < 100 ORDER BY seq LIMIT 1)
+          `).run(status === 'Completed' ? 100 : progressPct, orderId, machineId);
+        }
 
         // Optionally reflect status on linked order
         if (orderId) {
@@ -602,6 +638,45 @@ async function handleApi(req, res, pathname, searchParams) {
         WHERE m.id = ?
       `).get(machineId);
       return sendJson(res, 200, { machine: updated });
+    }
+
+    // Order tracking: machine-by-machine steps of each active order
+    if (method === 'GET' && pathname === '/api/order-tracking') {
+      const orders = db.prepare(`SELECT * FROM work_orders WHERE status IN ('Planned', 'In Progress', 'Delayed') ORDER BY due_date ASC`).all();
+      const stepsOf = db.prepare(`
+        SELECT s.machine_id, s.est_hours, s.done_pct, m.display_name AS machine_name,
+               CASE WHEN m.order_id = s.order_id THEN m.status END AS machine_status,
+               CASE WHEN m.order_id = s.order_id THEN m.delay_reason END AS delay_reason
+        FROM order_steps s JOIN machines m ON m.id = s.machine_id
+        WHERE s.order_id = ? ORDER BY s.seq
+      `);
+      return sendJson(res, 200, {
+        orders: orders.map(o => ({ ...o, steps: stepsOf.all(o.id) })),
+        machines: db.prepare('SELECT id, display_name FROM machines ORDER BY id').all()
+      });
+    }
+
+    const stepsMatch = pathname.match(/^\/api\/order-tracking\/(\d+)$/);
+    if (method === 'POST' && stepsMatch) {
+      const orderId = Number(stepsMatch[1]);
+      if (!db.prepare('SELECT 1 FROM work_orders WHERE id = ?').get(orderId)) return sendError(res, 404, 'Order not found.');
+      const body = await readJsonBody(req);
+      const steps = Array.isArray(body.steps) ? body.steps : [];
+      for (const s of steps) {
+        if (!db.prepare('SELECT 1 FROM machines WHERE id = ?').get(Number(s.machine_id))) return sendError(res, 400, 'Choose a machine for every step.');
+        if (!(Number(s.est_hours) > 0)) return sendError(res, 400, 'Hours must be more than 0 for every step.');
+      }
+      db.exec('BEGIN');
+      try {
+        db.prepare('DELETE FROM order_steps WHERE order_id = ?').run(orderId);
+        const ins = db.prepare('INSERT INTO order_steps (order_id, seq, machine_id, est_hours, done_pct) VALUES (?, ?, ?, ?, ?)');
+        steps.forEach((s, i) => ins.run(orderId, i + 1, Number(s.machine_id), Number(s.est_hours), Math.max(0, Math.min(100, Math.round(Number(s.done_pct) || 0)))));
+        db.exec('COMMIT');
+      } catch (err) {
+        db.exec('ROLLBACK');
+        throw err;
+      }
+      return sendJson(res, 200, { ok: true });
     }
 
     // 10. Ready to Dispatch

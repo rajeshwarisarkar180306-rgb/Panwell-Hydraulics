@@ -134,6 +134,15 @@ function initSchema(db) {
       created_at    TEXT NOT NULL DEFAULT (datetime('now'))
     );
 
+    CREATE TABLE IF NOT EXISTS order_steps (
+      id         INTEGER PRIMARY KEY AUTOINCREMENT,
+      order_id   INTEGER NOT NULL REFERENCES work_orders(id) ON DELETE CASCADE,
+      seq        INTEGER NOT NULL,
+      machine_id INTEGER NOT NULL REFERENCES machines(id) ON DELETE CASCADE,
+      est_hours  REAL NOT NULL DEFAULT 0,
+      done_pct   INTEGER NOT NULL DEFAULT 0 CHECK (done_pct >= 0 AND done_pct <= 100)
+    );
+
     CREATE INDEX IF NOT EXISTS idx_categories_parent ON categories(parent_id);
     CREATE INDEX IF NOT EXISTS idx_items_category ON inventory_items(category_id);
     CREATE INDEX IF NOT EXISTS idx_variants_item ON item_variants(item_id);
@@ -142,6 +151,12 @@ function initSchema(db) {
     CREATE INDEX IF NOT EXISTS idx_machines_group ON machines(group_name);
     CREATE INDEX IF NOT EXISTS idx_orders_status ON work_orders(status);
   `);
+
+  // Add piece-count columns to databases created before they existed
+  const columns = db.prepare('PRAGMA table_info(machines)').all().map(c => c.name);
+  for (const col of ['pieces_done', 'pieces_total']) {
+    if (!columns.includes(col)) db.exec(`ALTER TABLE machines ADD COLUMN ${col} INTEGER`);
+  }
 }
 
 module.exports = { getDb, DB_PATH };

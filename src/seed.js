@@ -6,6 +6,7 @@ const { isoDateOffset } = require('./utils');
 function clearAllTables(db) {
   db.exec(`
     PRAGMA foreign_keys = OFF;
+    DELETE FROM order_steps;
     DELETE FROM progress_logs;
     DELETE FROM machines;
     DELETE FROM assembly_requirements;
@@ -20,10 +21,25 @@ function clearAllTables(db) {
   `);
 }
 
+// Runs on every start, so existing databases get these too without a reset
+function ensureMiscSubcategories(db) {
+  const misc = db.prepare("SELECT id FROM categories WHERE slug = 'miscellaneous'").get();
+  if (!misc) return;
+  const exists = db.prepare('SELECT 1 FROM categories WHERE parent_id = ? AND lower(name) = lower(?)');
+  const insert = db.prepare('INSERT OR IGNORE INTO categories (parent_id, name, slug, sort_order) VALUES (?, ?, ?, ?)');
+  ['Air Filter', 'Air Cooler', 'Air Breather', 'Temperature Sensor', 'Level Gauge', 'Pressure Gauge', 'Suction Strainer', 'Hose Pipes', 'Accumulator']
+    .forEach((name, i) => {
+      if (!exists.get(misc.id, name)) insert.run(misc.id, name, `misc-${name.toLowerCase().replace(/ /g, '-')}`, 61 + i);
+    });
+}
+
 function ensureSeeded({ force = false } = {}) {
   const db = getDb();
   const count = db.prepare('SELECT COUNT(*) AS c FROM categories').get().c;
-  if (count > 0 && !force) return false;
+  if (count > 0 && !force) {
+    ensureMiscSubcategories(db);
+    return false;
+  }
   if (force) clearAllTables(db);
 
   const insertCat = db.prepare(`
@@ -259,6 +275,16 @@ function ensureSeeded({ force = false } = {}) {
       mIds[row[0]] = mId;
     }
 
+    // Sample machine-by-machine plan for active orders: [machine, estimated hours, % done]
+    const insertStep = db.prepare('INSERT INTO order_steps (order_id, seq, machine_id, est_hours, done_pct) VALUES (?, ?, ?, ?, ?)');
+    [
+      [wo1, [['LATHE 1', 6, 85], ['CNC 1', 8, 55], ['ASSEMBLY-CYL', 10, 35]]],
+      [wo2, [['LATHE 4', 6, 30], ['FABRICATION', 12, 45], ['ASSEMBLY-PP', 8, 0]]],
+      [wo3, [['LATHE 2', 6, 50], ['CNC 2', 8, 78], ['M1TR 2', 4, 40], ['ASSEMBLY-CYL', 6, 0]]],
+      [wo4, [['LATHE 5', 4, 70], ['ASSEMBLY-PP', 8, 72]]],
+      [wo5, [['M1TR 1', 8, 65], ['SURFACE GRINDER', 4, 60]]]
+    ].forEach(([orderId, steps]) => steps.forEach(([code, hours, pct], i) => insertStep.run(orderId, i + 1, mIds[code], hours, pct)));
+
     // --- 6. Initial Stock Movements ---
     insertMovement.run(variantIds.p80, 'OUT', 6, 'PW-2026-201', 'Issued barrels for Bharat Earthmovers', 'Storekeeper', 'Prakash Jadhav', '-1 day');
     insertMovement.run(variantIds.s80, 'OUT', 2, 'PW-2026-201', 'Issued to Cylinder Assembly', 'Storekeeper', 'Prakash Jadhav', '-18 hours');
@@ -274,6 +300,7 @@ function ensureSeeded({ force = false } = {}) {
     insertLog.run(mIds['ASSEMBLY-PP'], wo4, 'Deepak Nair', 72, 'Running', '', 'Motor & gear pump mounted; pressure gauge wiring next.', 'Suresh Yadav', '-45 minutes');
     insertLog.run(mIds['M1TR 1'], wo5, 'Vikram Patil', 65, 'Running', '', '2 of 4 manifold blocks milled to spec.', 'Suresh Yadav', '-4 hours');
 
+    ensureMiscSubcategories(db);
     db.exec('COMMIT');
     return true;
   } catch (err) {

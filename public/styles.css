@@ -1105,3 +1105,17 @@ body:not([data-route="machines"]) .delay-callout { background: transparent; bord
 .status-badge { background: transparent; border: none; border-radius: 0; padding: 0; font-weight: 600; }
 .status-badge::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
 .nav-btn span.nav-badge { border-radius: 4px; }
+
+/* Order tracking */
+.track-card { padding: 18px; display: flex; flex-direction: column; gap: 12px; overflow: visible; }
+.track-summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; }
+.track-summary span { display: block; font-size: 13px; color: var(--text-muted); }
+.track-summary strong { font-size: 17px; font-weight: 600; }
+.track-steps { margin: 0; padding: 0 0 0 20px; border-top: 1px solid var(--border); }
+.track-steps li { padding-top: 8px; font-size: 14px; }
+.track-steps li span + span { float: right; color: var(--text-muted); }
+.step-row { display: grid; grid-template-columns: minmax(0, 1fr) 90px 80px 38px; gap: 8px; margin-bottom: 8px; align-items: center; }
+.step-row .input, .step-row .select { width: 100%; min-width: 0; }
+
+.rename-btn { border: 0; background: none; padding: 0 4px; color: var(--primary); font-size: 12px; font-weight: 500; cursor: pointer; text-decoration: underline; }
+.chip-btn.btn-primary { background: var(--primary); color: #fff; border-color: var(--primary); }

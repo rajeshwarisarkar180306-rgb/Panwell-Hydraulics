@@ -36,12 +36,15 @@ window.PanwellAPI = (function () {
     updateVariant: (variantId, payload) => request(`/api/inventory/variants/${variantId}`, { method: 'PATCH', body: JSON.stringify(payload) }),
     movements: () => request('/api/movements?limit=80'),
     machines: () => request('/api/machines'),
+    renameMachine: (machineId, name) => request(`/api/machines/${machineId}`, { method: 'PATCH', body: JSON.stringify({ display_name: name }) }),
     logProgress: (machineId, payload) => request(`/api/machines/${machineId}/progress`, { method: 'POST', body: JSON.stringify(payload) }),
     dispatch: () => request('/api/dispatch'),
     addToDispatch: (payload) => request('/api/dispatch', { method: 'POST', body: JSON.stringify(payload) }),
     confirmDispatch: (orderId, payload) => request(`/api/dispatch/${orderId}/confirm`, { method: 'POST', body: JSON.stringify(payload) }),
     reorders: () => request('/api/reorders'),
     markOrdered: (variantId, orderedQty) => request(`/api/reorders/${variantId}/mark-ordered`, { method: 'POST', body: JSON.stringify({ ordered_qty: orderedQty }) }),
+    tracking: () => request('/api/order-tracking'),
+    saveSteps: (orderId, steps) => request(`/api/order-tracking/${orderId}`, { method: 'POST', body: JSON.stringify({ steps }) }),
     createOrder: (payload) => request('/api/orders', { method: 'POST', body: JSON.stringify(payload) })
   };
 })();
