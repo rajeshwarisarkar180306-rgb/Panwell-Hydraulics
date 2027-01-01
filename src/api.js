@@ -144,7 +144,7 @@ function getDashboardData(db) {
   `).all(dueSoonLimit);
 
   const machines = db.prepare(`
-    SELECT m.*, e.name AS employee_name, wo.order_no, wo.customer_name
+    SELECT m.*, COALESCE(e.name, NULLIF(m.employee_text, '')) AS employee_name, COALESCE(wo.order_no, NULLIF(m.order_text, '')) AS order_no, wo.customer_name
     FROM machines m
     LEFT JOIN employees e ON e.id = m.employee_id
     LEFT JOIN work_orders wo ON wo.id = m.order_id
@@ -205,6 +205,28 @@ function generateUniqueSku(db, prefix, label) {
     candidate = `${base}-${counter}`;
   }
   return candidate;
+}
+
+// Stock that came in, filtered by arrival date and an optional search word
+function getReceived(db, params) {
+  const rows = db.prepare(`
+    SELECT COALESCE(sm.received_on, date(sm.created_at, 'localtime')) AS date,
+           i.name AS item_name, v.label AS variant_label, v.sku, c.name AS category,
+           COALESCE(sm.supplier, i.supplier) AS supplier, sm.quantity, i.unit, sm.rate,
+           sm.reference_no, sm.actor_name, sm.note
+    FROM stock_movements sm
+    JOIN item_variants v ON v.id = sm.variant_id
+    JOIN inventory_items i ON i.id = v.item_id
+    JOIN categories c ON c.id = i.category_id
+    WHERE sm.movement_type = 'IN' AND COALESCE(sm.reference_no, '') <> 'OPENING'
+    ORDER BY date DESC, sm.id DESC
+  `).all();
+  const from = params.get('from') || '';
+  const to = params.get('to') || '';
+  const q = String(params.get('q') || '').trim().toLowerCase();
+  return rows.filter(r =>
+    (!from || r.date >= from) && (!to || r.date <= to) &&
+    (!q || `${r.item_name} ${r.variant_label} ${r.sku} ${r.category} ${r.supplier || ''} ${r.reference_no || ''}`.toLowerCase().includes(q)));
 }
 
 async function handleApi(req, res, pathname, searchParams) {
@@ -422,6 +444,14 @@ async function handleApi(req, res, pathname, searchParams) {
           String(body.actor_role || 'Storekeeper'),
           String(body.actor_name || body.actor_role || 'Storekeeper')
         );
+        if (movementType === 'IN') {
+          const itemSupplier = db.prepare('SELECT supplier FROM inventory_items WHERE id = ?').get(variant.item_id).supplier;
+          const rate = Number(body.rate) > 0 ? Number(body.rate) : null;
+          const date = /^\d{4}-\d{2}-\d{2}$/.test(body.received_on || '') ? body.received_on : isoDateOffset(0);
+          db.prepare('UPDATE stock_movements SET supplier = ?, rate = ?, received_on = ? WHERE id = last_insert_rowid()')
+            .run(String(body.supplier || '').trim() || itemSupplier, rate, date);
+          if (rate) db.prepare('UPDATE item_variants SET unit_cost = ? WHERE id = ?').run(rate, variantId);
+        }
         db.exec('COMMIT');
       } catch (err) {
         db.exec('ROLLBACK');
@@ -456,6 +486,22 @@ async function handleApi(req, res, pathname, searchParams) {
       return sendJson(res, 200, { variant: updated });
     }
 
+    if (method === 'GET' && pathname === '/api/received') {
+      return sendJson(res, 200, { rows: getReceived(db, searchParams) });
+    }
+
+    if (method === 'GET' && pathname === '/api/received/export') {
+      // A leading = + - @ would be run as a formula by Excel
+      const safe = v => (typeof v === 'string' && /^[=+\-@]/.test(v) ? `'${v}` : v);
+      const csv = toCsv(
+        ['Date', 'Material', 'Size / Spec', 'Code', 'Category', 'Supplier', 'Quantity', 'Unit', 'Rate', 'Amount', 'Bill / GRN No', 'Received By', 'Note'],
+        getReceived(db, searchParams).map(r => [r.date, r.item_name, r.variant_label, r.sku, r.category, r.supplier, r.quantity, r.unit,
+          r.rate ?? '', r.rate ? Math.round(r.rate * r.quantity * 100) / 100 : '', r.reference_no, r.actor_name, r.note].map(safe))
+      );
+      res.writeHead(200, { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': 'attachment; filename="stock-received.csv"' });
+      return res.end('\ufeff' + csv);
+    }
+
     // 8. Movements ledger
     if (method === 'GET' && pathname === '/api/movements') {
       const limit = Math.min(200, Number(searchParams.get('limit')) || 60);
@@ -474,8 +520,8 @@ async function handleApi(req, res, pathname, searchParams) {
     if (method === 'GET' && pathname === '/api/machines') {
       const machines = db.prepare(`
         SELECT m.*,
-               e.name AS employee_name, e.role_title AS employee_role,
-               wo.order_no, wo.customer_name, wo.product_type, wo.product_spec, wo.due_date, wo.priority
+               COALESCE(e.name, NULLIF(m.employee_text, '')) AS employee_name, e.role_title AS employee_role,
+               COALESCE(wo.order_no, NULLIF(m.order_text, '')) AS order_no, wo.customer_name, wo.product_type, wo.product_spec, wo.due_date, wo.priority
         FROM machines m
         LEFT JOIN employees e ON e.id = m.employee_id
         LEFT JOIN work_orders wo ON wo.id = m.order_id
@@ -556,6 +602,26 @@ async function handleApi(req, res, pathname, searchParams) {
         return sendError(res, 400, 'Please select a Delay Reason when marking a machine as Delayed.');
       }
 
+      // Typed values: link a matching record, otherwise keep the text on the machine only
+      let employeeText = machine.employee_text;
+      let orderText = machine.order_text;
+      if (body.order_no !== undefined) {
+        const orderNo = String(body.order_no).trim();
+        const found = orderNo && db.prepare('SELECT id, status FROM work_orders WHERE lower(order_no) = lower(?)').get(orderNo);
+        if (found && found.id !== machine.order_id && ['Ready to Dispatch', 'Dispatched'].includes(found.status)) {
+          return sendError(res, 400, `Order ${orderNo} is already ${found.status}.`);
+        }
+        body.order_id = found ? found.id : '';
+        orderText = found ? '' : orderNo;
+      }
+      if (body.employee_name !== undefined) {
+        const name = String(body.employee_name).trim();
+        const found = name && db.prepare('SELECT id FROM employees WHERE lower(name) = lower(?)').get(name);
+        body.employee_id = found ? found.id : '';
+        employeeText = found ? '' : name;
+      }
+      if (status === 'Idle') { orderText = ''; }
+
       const employeeId = body.employee_id === '' || body.employee_id === null
         ? null
         : (body.employee_id !== undefined ? Number(body.employee_id) : machine.employee_id);
@@ -573,7 +639,7 @@ async function handleApi(req, res, pathname, searchParams) {
         db.prepare(`
           UPDATE machines
           SET order_id = ?, employee_id = ?, current_task = ?, progress_pct = ?,
-              status = ?, delay_reason = ?, delay_notes = ?, target_date = ?, pieces_done = ?, pieces_total = ?, updated_at = datetime('now')
+              status = ?, delay_reason = ?, delay_notes = ?, target_date = ?, pieces_done = ?, pieces_total = ?, employee_text = ?, order_text = ?, updated_at = datetime('now')
           WHERE id = ?
         `).run(
           status === 'Idle' ? null : orderId,
@@ -586,6 +652,8 @@ async function handleApi(req, res, pathname, searchParams) {
           targetDate,
           piecesTotal > 1 ? piecesDone : null,
           piecesTotal > 1 ? piecesTotal : null,
+          employeeText || '',
+          orderText || '',
           machineId
         );
 
@@ -595,7 +663,7 @@ async function handleApi(req, res, pathname, searchParams) {
         `).run(
           machineId,
           orderId,
-          emp ? emp.name : '',
+          emp ? emp.name : (employeeText || ''),
           status === 'Completed' ? 100 : progressPct,
           status,
           delayReason,
@@ -631,7 +699,7 @@ async function handleApi(req, res, pathname, searchParams) {
       }
 
       const updated = db.prepare(`
-        SELECT m.*, e.name AS employee_name, wo.order_no, wo.customer_name, wo.product_type, wo.product_spec
+        SELECT m.*, COALESCE(e.name, NULLIF(m.employee_text, '')) AS employee_name, COALESCE(wo.order_no, NULLIF(m.order_text, '')) AS order_no, wo.customer_name, wo.product_type, wo.product_spec
         FROM machines m
         LEFT JOIN employees e ON e.id = m.employee_id
         LEFT JOIN work_orders wo ON wo.id = m.order_id

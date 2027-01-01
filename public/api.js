@@ -34,6 +34,7 @@ window.PanwellAPI = (function () {
     quickAdd: (payload) => request('/api/inventory/quick-add', { method: 'POST', body: JSON.stringify(payload) }),
     moveStock: (variantId, payload) => request(`/api/inventory/variants/${variantId}/move`, { method: 'POST', body: JSON.stringify(payload) }),
     updateVariant: (variantId, payload) => request(`/api/inventory/variants/${variantId}`, { method: 'PATCH', body: JSON.stringify(payload) }),
+    received: (params) => request(`/api/received?${new URLSearchParams(params)}`),
     movements: () => request('/api/movements?limit=80'),
     machines: () => request('/api/machines'),
     renameMachine: (machineId, name) => request(`/api/machines/${machineId}`, { method: 'PATCH', body: JSON.stringify({ display_name: name }) }),

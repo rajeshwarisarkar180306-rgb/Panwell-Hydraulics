@@ -152,6 +152,18 @@ function initSchema(db) {
     CREATE INDEX IF NOT EXISTS idx_orders_status ON work_orders(status);
   `);
 
+  // Names and order numbers typed on a machine that match no record
+  const typedCols = db.prepare('PRAGMA table_info(machines)').all().map(c => c.name);
+  for (const col of ['employee_text', 'order_text']) {
+    if (!typedCols.includes(col)) db.exec(`ALTER TABLE machines ADD COLUMN ${col} TEXT`);
+  }
+
+  // Purchase details for stock received
+  const movementCols = db.prepare('PRAGMA table_info(stock_movements)').all().map(c => c.name);
+  for (const [col, type] of [['supplier', 'TEXT'], ['rate', 'REAL'], ['received_on', 'TEXT']]) {
+    if (!movementCols.includes(col)) db.exec(`ALTER TABLE stock_movements ADD COLUMN ${col} ${type}`);
+  }
+
   // Add piece-count columns to databases created before they existed
   const columns = db.prepare('PRAGMA table_info(machines)').all().map(c => c.name);
   for (const col of ['pieces_done', 'pieces_total']) {

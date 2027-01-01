@@ -13,6 +13,7 @@
     dashboard: { title: 'Owner Dashboard', subtitle: "Today's stock alerts, machine progress, orders due soon, and dispatch queue" },
     inventory: { title: 'Stock & Inventory', subtitle: 'Hierarchical categories, custom HP/tank specs, GRN stock-in & stock-out' },
     machines: { title: 'Machines & Employee Progress', subtitle: 'Work and progress on each machine' },
+    received: { title: 'Stock Received', subtitle: 'What arrived, when, from whom and at what rate' },
     tracking: { title: 'Order Tracking', subtitle: 'Machine-wise progress and time left for each order' },
     dispatch: { title: 'Ready to Dispatch', subtitle: 'Completed Powerpacks and Cylinders ready for customer delivery' },
     reorders: { title: 'Reorder Alerts', subtitle: 'Auto-calculated low stock, manual flags & upcoming assembly shortages' }
@@ -190,6 +191,8 @@
       } else if (state.route === 'machines') {
         state.machinesData = await API.machines();
         main.innerHTML = renderMachines();
+      } else if (state.route === 'received') {
+        await showReceived();
       } else if (state.route === 'tracking') {
         state.tracking = await API.tracking();
         main.innerHTML = renderTracking();
@@ -559,7 +562,7 @@
                     <div class="machine-top">
                       <div>
                         <div class="machine-name">${esc(m.display_name)} <button class="rename-btn" data-action="rename-machine" data-id="${m.id}" type="button">Rename</button></div>
-                        <div class="machine-meta">${m.order_no ? `<span class="mono">${esc(m.order_no)}</span> · ${esc(m.customer_name || '')}` : 'No active order assigned'}</div>
+                        <div class="machine-meta">${m.order_no ? `<span class="mono">${esc(m.order_no)}</span>${m.customer_name ? ` · ${esc(m.customer_name)}` : ''}` : 'No active order assigned'}</div>
                       </div>
                       <span class="status-badge ${statusBadgeClass(m.status)}">${esc(m.status)}</span>
                     </div>
@@ -785,6 +788,55 @@
     `;
   }
 
+  // ---------- STOCK RECEIVED ----------
+  const localDate = (daysAgo = 0) => {
+    const d = new Date();
+    d.setDate(d.getDate() - daysAgo);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  };
+  const receivedFilter = { from: localDate(29), to: localDate(), q: '' };
+
+  async function showReceived() {
+    const f = receivedFilter;
+    const { rows } = await API.received(f);
+    const amount = rows.reduce((t, r) => t + (r.rate || 0) * r.quantity, 0);
+    const ranges = [['Today', localDate(), localDate()], ['Last 7 days', localDate(6), localDate()], ['Last 30 days', localDate(29), localDate()], ['All', '', '']];
+    const day = d => new Date(`${d}T00:00:00`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
+    document.getElementById('main-content').innerHTML = `
+      <div class="toolbar">
+        <div class="toolbar-group">
+          ${ranges.map(([t, from, to]) => `<button class="btn btn-sm ${f.from === from && f.to === to ? 'btn-primary' : 'btn-secondary'}" data-action="received-range" data-from="${from}" data-to="${to}" type="button">${t}</button>`).join('')}
+        </div>
+        <a class="btn btn-secondary" href="/api/received/export?${esc(new URLSearchParams(f).toString())}" style="text-decoration:none">Download Excel (CSV)</a>
+      </div>
+      <div class="toolbar-group">
+        <label>From <input class="input received-filter" type="date" name="from" value="${f.from}" /></label>
+        <label>To <input class="input received-filter" type="date" name="to" value="${f.to}" /></label>
+        <input class="input search-input received-filter" type="search" name="q" value="${esc(f.q)}" placeholder="Material, supplier or bill no, then Enter" />
+      </div>
+      <div><strong>${rows.length}</strong> entr${rows.length === 1 ? 'y' : 'ies'} · Total value <strong>${inr(amount)}</strong>${rows.some(r => !r.rate) ? ' (entries without a rate are not counted)' : ''}</div>
+      <section class="card">
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead><tr><th>Date</th><th>Material</th><th>Supplier</th><th>Quantity</th><th>Rate</th><th>Amount</th><th>Bill / GRN</th><th>Received by</th></tr></thead>
+            <tbody>
+              ${rows.length ? rows.map(r => `
+                <tr>
+                  <td>${esc(day(r.date))}</td>
+                  <td><strong>${esc(r.item_name)}</strong><div class="simple-row-sub">${esc(r.variant_label)} · <span class="mono">${esc(r.sku)}</span> · ${esc(r.category)}</div>${r.note ? `<div class="simple-row-sub">${esc(r.note)}</div>` : ''}</td>
+                  <td>${esc(r.supplier || '—')}</td>
+                  <td class="qty-big">${r.quantity} ${esc(r.unit)}</td>
+                  <td class="tabular">${r.rate ? `₹${r.rate.toLocaleString('en-IN')}` : '—'}</td>
+                  <td class="tabular">${r.rate ? inr(r.rate * r.quantity) : '—'}</td>
+                  <td class="mono">${esc(r.reference_no || '—')}</td>
+                  <td>${esc(r.actor_name)}</td>
+                </tr>`).join('') : '<tr><td colspan="8"><div class="empty-state">No stock received in these dates.</div></td></tr>'}
+            </tbody>
+          </table>
+        </div>
+      </section>`;
+  }
+
   // ---------- ORDER TRACKING ----------
   const HOURS_PER_DAY = 8;
   const hrs = n => `${Math.round(n * 10) / 10} hr`;
@@ -940,6 +992,18 @@
             <label class="form-label" for="move-ref">GRN / Order Reference</label>
             <input id="move-ref" name="reference_no" class="input" placeholder="${defaultType === 'IN' ? 'e.g. GRN-425' : 'e.g. PW-2026-201'}" />
           </div>
+          <div class="form-field move-purchase">
+            <label class="form-label" for="move-date">Date received</label>
+            <input id="move-date" name="received_on" type="date" class="input" value="${localDate()}" max="${localDate()}" />
+          </div>
+          <div class="form-field move-purchase">
+            <label class="form-label" for="move-supplier">Supplier</label>
+            <input id="move-supplier" name="supplier" class="input" value="${esc(v.supplier || '')}" />
+          </div>
+          <div class="form-field full move-purchase">
+            <label class="form-label" for="move-rate">Rate per unit (₹)</label>
+            <input id="move-rate" name="rate" type="number" step="0.01" min="0" class="input tabular" placeholder="As per the bill" />
+          </div>
           <div class="form-field full">
             <label class="form-label" for="move-note">Note (optional)</label>
             <input id="move-note" name="note" class="input" placeholder="Supplier name, bill #, or machine/job issued to" />
@@ -952,6 +1016,17 @@
       `
     });
 
+    const moveForm = document.getElementById('move-stock-form');
+    const showPurchaseFields = () => moveForm.querySelectorAll('.move-purchase').forEach(el =>
+      el.classList.toggle('hidden', moveForm.elements.movement_type.value !== 'IN'));
+    moveForm.addEventListener('change', e => {
+      if (e.target.name === 'movement_type') showPurchaseFields();
+      if (e.target.name === 'variant_id') {
+        moveForm.elements.supplier.value = state.inv.variants.find(x => x.id === Number(e.target.value))?.supplier || '';
+      }
+    });
+    showPurchaseFields();
+
     document.getElementById('move-stock-form').addEventListener('submit', async (e) => {
       e.preventDefault();
       const fd = new FormData(e.target);
@@ -961,6 +1036,9 @@
           quantity: Number(fd.get('quantity')),
           reference_no: fd.get('reference_no'),
           note: fd.get('note'),
+          received_on: fd.get('received_on'),
+          supplier: fd.get('supplier'),
+          rate: Number(fd.get('rate')),
           ...actorPayload()
         });
         closeModal();
@@ -1321,17 +1399,11 @@
           <input id="lp-pct" name="progress_pct" type="hidden" value="${m.progress_pct}" />
           <div class="form-field">
             <label class="form-label" for="lp-emp">Assigned Employee</label>
-            <select id="lp-emp" name="employee_id" class="select">
-              <option value="">Unassigned</option>
-              ${md.employees.map(emp => `<option value="${emp.id}" ${Number(m.employee_id) === emp.id ? 'selected' : ''}>${esc(emp.name)} (${esc(emp.role_title)})</option>`).join('')}
-            </select>
+            <input id="lp-emp" name="employee_name" class="input" value="${esc(m.employee_name || '')}" placeholder="Type a name" autocomplete="off" />
           </div>
           <div class="form-field">
-            <label class="form-label" for="lp-order">Work Order</label>
-            <select id="lp-order" name="order_id" class="select">
-              <option value="">None / General</option>
-              ${md.activeOrders.map(o => `<option value="${o.id}" ${Number(m.order_id) === o.id ? 'selected' : ''}>${esc(o.order_no)} — ${esc(o.customer_name)}</option>`).join('')}
-            </select>
+            <label class="form-label" for="lp-order">Work Order No.</label>
+            <input id="lp-order" name="order_no" class="input" value="${esc(m.order_no || '')}" placeholder="Type an order number" autocomplete="off" />
           </div>
           <div class="form-field full">
             <label class="form-label" for="lp-task">Current Task / Part</label>
@@ -1392,7 +1464,9 @@
     totalInput.addEventListener('input', sync);
     doneInput.addEventListener('change', () => { if (Number(doneInput.value) >= Number(totalInput.value)) finish(); });
     document.getElementById('lp-order').addEventListener('change', e => {
-      totalInput.value = orderQty(e.target.value) || 1;
+      const typed = e.target.value.trim().toLowerCase();
+      const match = md.activeOrders.find(o => o.order_no.toLowerCase() === typed);
+      totalInput.value = match?.quantity || 1;
       doneInput.value = 0;
       pctInput.value = 0;
       sync();
@@ -1421,8 +1495,8 @@
           progress_pct: Number(fd.get('progress_pct')),
           pieces_total: Number(fd.get('pieces_total')),
           pieces_done: Number(fd.get('pieces_done')),
-          employee_id: fd.get('employee_id') || null,
-          order_id: fd.get('order_id') || null,
+          employee_name: fd.get('employee_name'),
+          order_no: fd.get('order_no'),
           current_task: fd.get('current_task'),
           delay_reason: delayReason,
           delay_notes: fd.get('delay_notes'),
@@ -1701,6 +1775,10 @@
       } else if (action === 'open-progress') await openLogProgressModal(actionEl.dataset.id);
       else if (action === 'open-new-order') openNewOrderModal();
       else if (action === 'rename-machine') openRenameModal(Number(actionEl.dataset.id));
+      else if (action === 'received-range') {
+        Object.assign(receivedFilter, { from: actionEl.dataset.from, to: actionEl.dataset.to });
+        await showReceived();
+      }
       else if (action === 'edit-steps') openStepsModal(actionEl.dataset.id);
       else if (action === 'open-add-dispatch') await openAddDispatchModal();
       else if (action === 'open-confirm-dispatch') openConfirmDispatchModal(Number(actionEl.dataset.id));
@@ -1729,6 +1807,10 @@
   });
 
   document.addEventListener('change', async (e) => {
+    if (e.target.classList.contains('received-filter')) {
+      receivedFilter[e.target.name] = e.target.value;
+      await showReceived();
+    }
     if (e.target.id === 'inv-status-select') {
       state.inv.status = e.target.value;
       await loadAndRenderCurrent();
