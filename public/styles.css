@@ -1119,3 +1119,40 @@ body:not([data-route="machines"]) .delay-callout { background: transparent; bord
 
 .rename-btn { border: 0; background: none; padding: 0 4px; color: var(--primary); font-size: 12px; font-weight: 500; cursor: pointer; text-decoration: underline; }
 .chip-btn.btn-primary { background: var(--primary); color: #fff; border-color: var(--primary); }
+
+/* Sign in, users and row links */
+.signin { position: fixed; inset: 0; z-index: 200; background: var(--bg); display: flex; align-items: center; justify-content: center; padding: 16px; overflow: auto; }
+.signin form { width: 100%; max-width: 380px; padding: 24px; margin: auto; }
+.signin h1 { margin: 0; font-size: 20px; }
+.signin p { margin: 0; color: var(--text-muted); }
+.stack-form { display: flex; flex-direction: column; gap: 12px; }
+.user-name { color: #fff; font-weight: 600; }
+.role-card .btn { margin-top: 4px; width: 100%; }
+.link-btn { border: 0; background: none; padding: 4px 0; color: var(--primary); font: inherit; font-size: 13px; text-decoration: underline; cursor: pointer; }
+.link-btn.danger { color: var(--red); }
+.row-links { display: flex; gap: 14px; flex-wrap: wrap; }
+.material-row { display: grid; grid-template-columns: minmax(0, 1fr) 80px 38px; gap: 8px; margin-bottom: 8px; }
+.material-row .select, .material-row .input { width: 100%; min-width: 0; }
+
+/* Hide what a role cannot do (the server enforces this too) */
+body:not([data-role="Owner"]) .owner-only { display: none !important; }
+body[data-role="Storekeeper"] :is([data-action="open-progress"], [data-action="rename-machine"], [data-action="open-new-order"], [data-action="edit-steps"], [data-action="open-add-dispatch"], [data-action="open-confirm-dispatch"], [data-action="order-edit"], [data-action="order-materials"]) { display: none !important; }
+body[data-role="Supervisor"] :is([data-action="open-move"], [data-action="open-receive-any"], [data-action="open-quick-add"], [data-action="open-new-category"], [data-action="open-edit-variant"], [data-action="toggle-reorder"], [data-action="open-mark-ordered"], [data-action="item-edit"], #global-receive-btn) { display: none !important; }
+
+/* Phones: one column, tables become cards, bigger tap targets */
+@media (max-width: 640px) {
+  .main-content { padding: 12px; gap: 14px; }
+  .btn, .btn-sm, .chip-btn { min-height: 44px; }
+  .input, .select, .textarea { font-size: 16px; max-width: 100%; }
+  .link-btn, .rename-btn { min-height: 36px; font-size: 14px; }
+  .machine-grid, .dispatch-grid { grid-template-columns: minmax(0, 1fr); }
+  .toolbar-group, .toolbar-group > label { max-width: 100%; }
+  table.data-table { min-width: 0; display: block; }
+  table.data-table thead { display: none; }
+  table.data-table tbody, table.data-table tr, table.data-table td { display: block; width: 100%; }
+  table.data-table tr { border-bottom: 8px solid var(--bg); padding: 6px 0; }
+  table.data-table td { border: 0; padding: 4px 14px; text-align: left; }
+  table.data-table td[data-label]:not([data-label=""])::before { content: attr(data-label); display: block; font-size: 11px; color: var(--text-muted); text-transform: uppercase; }
+  .actions-cell { justify-content: flex-start; flex-wrap: wrap; }
+  .track-steps li span + span { float: none; display: block; }
+}

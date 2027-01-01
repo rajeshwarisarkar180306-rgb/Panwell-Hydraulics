@@ -134,6 +134,22 @@ function initSchema(db) {
       created_at    TEXT NOT NULL DEFAULT (datetime('now'))
     );
 
+    CREATE TABLE IF NOT EXISTS users (
+      id        INTEGER PRIMARY KEY AUTOINCREMENT,
+      username  TEXT NOT NULL UNIQUE COLLATE NOCASE,
+      name      TEXT NOT NULL,
+      role      TEXT NOT NULL CHECK (role IN ('Owner', 'Supervisor', 'Storekeeper')),
+      pass_hash TEXT NOT NULL,
+      salt      TEXT NOT NULL,
+      active    INTEGER NOT NULL DEFAULT 1
+    );
+
+    CREATE TABLE IF NOT EXISTS sessions (
+      token_hash TEXT PRIMARY KEY,
+      user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      expires_at INTEGER NOT NULL
+    );
+
     CREATE TABLE IF NOT EXISTS order_steps (
       id         INTEGER PRIMARY KEY AUTOINCREMENT,
       order_id   INTEGER NOT NULL REFERENCES work_orders(id) ON DELETE CASCADE,

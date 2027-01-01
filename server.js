@@ -3,11 +3,12 @@
 const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
-const crypto = require('node:crypto');
 const { URL } = require('node:url');
 const { ensureSeeded } = require('./src/seed');
 const { handleApi } = require('./src/api');
-const { sendJson } = require('./src/utils');
+const { sendJson, sendError } = require('./src/utils');
+const { handleAuth, currentUser, isAllowed } = require('./src/auth');
+const { handleManage } = require('./src/manage');
 
 const PORT = Number(process.env.PORT) || 4173;
 const PUBLIC_DIR = path.join(__dirname, 'public');
@@ -54,25 +55,23 @@ function serveStatic(res, pathname) {
   res.end(content);
 }
 
-function passwordOk(header = '') {
-  const decoded = Buffer.from(header.replace(/^Basic /, ''), 'base64').toString('utf8');
-  const given = decoded.slice(decoded.indexOf(':') + 1);
-  const hash = v => crypto.createHash('sha256').update(v).digest();
-  return crypto.timingSafeEqual(hash(given), hash(process.env.APP_PASSWORD));
-}
-
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
   if (url.pathname === '/health') {
     return sendJson(res, 200, { status: 'ok', app: 'Panwell Hydraulics MVP' });
   }
-  // Set APP_PASSWORD when hosting online; the browser then asks for it (any username)
-  if (process.env.APP_PASSWORD && !passwordOk(req.headers.authorization)) {
-    res.writeHead(401, { 'WWW-Authenticate': 'Basic realm="Panwell", charset="UTF-8"' });
-    return res.end('Password required');
-  }
   if (url.pathname.startsWith('/api/')) {
-    return handleApi(req, res, url.pathname, url.searchParams);
+    try {
+      if (url.pathname.startsWith('/api/auth/')) return await handleAuth(req, res, url.pathname);
+      req.user = currentUser(req);
+      if (!req.user) return sendError(res, 401, 'Please sign in.');
+      if (!isAllowed(req.user.role, req.method, url.pathname)) return sendError(res, 403, 'Your account is not allowed to do this.');
+      if (await handleManage(req, res, url.pathname)) return;
+      return handleApi(req, res, url.pathname, url.searchParams);
+    } catch (err) {
+      console.error('[Server Error]', err);
+      return sendError(res, 400, err.message);
+    }
   }
   return serveStatic(res, url.pathname);
 });

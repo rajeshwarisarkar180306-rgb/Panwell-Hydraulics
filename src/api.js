@@ -210,7 +210,7 @@ function generateUniqueSku(db, prefix, label) {
 // Stock that came in, filtered by arrival date and an optional search word
 function getReceived(db, params) {
   const rows = db.prepare(`
-    SELECT COALESCE(sm.received_on, date(sm.created_at, 'localtime')) AS date,
+    SELECT sm.id, COALESCE(sm.received_on, date(sm.created_at, 'localtime')) AS date,
            i.name AS item_name, v.label AS variant_label, v.sku, c.name AS category,
            COALESCE(sm.supplier, i.supplier) AS supplier, sm.quantity, i.unit, sm.rate,
            sm.reference_no, sm.actor_name, sm.note

@@ -27,7 +27,10 @@ function readJsonBody(req) {
     req.on('end', () => {
       if (!raw.trim()) return resolve({});
       try {
-        resolve(JSON.parse(raw));
+        const body = JSON.parse(raw);
+        // Record who is signed in, not what the browser claims
+        if (req.user) Object.assign(body, { actor_role: req.user.role, actor_name: req.user.name });
+        resolve(body);
       } catch (e) {
         reject(new Error('Invalid JSON payload'));
       }

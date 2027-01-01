@@ -6,6 +6,7 @@ window.PanwellAPI = (function () {
       headers: { 'Content-Type': 'application/json', ...(options.headers || {}) },
       ...options
     });
+    if (res.status === 401 && !url.startsWith('/api/auth/')) window.location.reload();
     const text = await res.text();
     let data = {};
     try {
@@ -20,6 +21,7 @@ window.PanwellAPI = (function () {
   }
 
   return {
+    send: (method, url, payload) => request(url, { method, body: payload && JSON.stringify(payload) }),
     bootstrap: () => request('/api/bootstrap'),
     dashboard: () => request('/api/dashboard'),
     categories: () => request('/api/categories'),

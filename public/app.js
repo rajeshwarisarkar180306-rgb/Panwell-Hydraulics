@@ -13,6 +13,8 @@
     dashboard: { title: 'Owner Dashboard', subtitle: "Today's stock alerts, machine progress, orders due soon, and dispatch queue" },
     inventory: { title: 'Stock & Inventory', subtitle: 'Hierarchical categories, custom HP/tank specs, GRN stock-in & stock-out' },
     machines: { title: 'Machines & Employee Progress', subtitle: 'Work and progress on each machine' },
+    orders: { title: 'Orders', subtitle: 'All customer orders and their materials' },
+    users: { title: 'Users & Backup', subtitle: 'Who can sign in, and a copy of your data' },
     received: { title: 'Stock Received', subtitle: 'What arrived, when, from whom and at what rate' },
     tracking: { title: 'Order Tracking', subtitle: 'Machine-wise progress and time left for each order' },
     dispatch: { title: 'Ready to Dispatch', subtitle: 'Completed Powerpacks and Cylinders ready for customer delivery' },
@@ -21,7 +23,7 @@
 
   const state = {
     route: 'dashboard',
-    role: localStorage.getItem('panwell_role') || 'Owner',
+    role: 'Owner',
     bootstrap: { employees: [], delayReasons: [], counts: {} },
     dashboard: null,
     inv: { categories: [], items: [], variants: [], movements: [], tab: 'stock', categoryId: 'all', status: 'all', q: '' },
@@ -191,6 +193,8 @@
       } else if (state.route === 'machines') {
         state.machinesData = await API.machines();
         main.innerHTML = renderMachines();
+      } else if (state.route === 'orders' || state.route === 'users') {
+        await window.Panwell.screens[state.route](main);
       } else if (state.route === 'received') {
         await showReceived();
       } else if (state.route === 'tracking') {
@@ -442,6 +446,10 @@
                             <summary><span class="mono">${esc(v.sku)}</span> · Details</summary>
                             <div class="simple-row-sub">${[v.category_path, v.location, v.supplier].filter(Boolean).map(esc).join(' · ')}</div>
                             ${specEntries.length ? `<div class="spec-list">${specEntries.map(([k, val]) => `<span class="spec-pill"><strong>${esc(k)}:</strong> ${esc(val)}</span>`).join('')}</div>` : ''}
+                            <div class="row-links">
+                              <button class="link-btn" data-action="item-edit" data-id="${v.id}" type="button">Edit item</button>
+                              <button class="link-btn danger owner-only" data-action="delete-item" data-id="${v.id}" type="button">Delete item</button>
+                            </div>
                           </details>
                         </td>
                         <td>
@@ -483,6 +491,7 @@
               <thead>
                 <tr>
                   <th>Date / Time</th>
+                  <th></th>
                   <th>Type</th>
                   <th>Material / Spec</th>
                   <th>Quantity</th>
@@ -495,6 +504,7 @@
                 ${state.inv.movements.map(mv => `
                   <tr>
                     <td class="tabular">${esc(fmtDateTime(mv.created_at))}</td>
+                    <td>${mv.movement_type !== 'ADJUST' ? `<button class="link-btn danger owner-only" data-action="delete-movement" data-id="${mv.id}" type="button">Delete</button>` : ''}</td>
                     <td><span class="status-badge ${mv.movement_type === 'IN' ? 'st-green' : mv.movement_type === 'OUT' ? 'st-amber' : 'st-blue'}">${mv.movement_type === 'IN' ? 'Stock In' : mv.movement_type === 'OUT' ? 'Stock Out' : 'Adjusted'}</span></td>
                     <td><strong>${esc(mv.item_name)}</strong><div class="simple-row-sub">${esc(mv.variant_label)} · <span class="mono">${esc(mv.sku)}</span></div></td>
                     <td class="qty-big">${mv.movement_type === 'IN' ? '+' : mv.movement_type === 'OUT' ? '−' : '='}${mv.quantity} ${esc(mv.unit)}</td>
@@ -818,7 +828,7 @@
       <section class="card">
         <div class="table-wrap">
           <table class="data-table">
-            <thead><tr><th>Date</th><th>Material</th><th>Supplier</th><th>Quantity</th><th>Rate</th><th>Amount</th><th>Bill / GRN</th><th>Received by</th></tr></thead>
+            <thead><tr><th>Date</th><th>Material</th><th>Supplier</th><th>Quantity</th><th>Rate</th><th>Amount</th><th>Bill / GRN</th><th>Received by</th><th class="owner-only"></th></tr></thead>
             <tbody>
               ${rows.length ? rows.map(r => `
                 <tr>
@@ -830,7 +840,8 @@
                   <td class="tabular">${r.rate ? inr(r.rate * r.quantity) : '—'}</td>
                   <td class="mono">${esc(r.reference_no || '—')}</td>
                   <td>${esc(r.actor_name)}</td>
-                </tr>`).join('') : '<tr><td colspan="8"><div class="empty-state">No stock received in these dates.</div></td></tr>'}
+                  <td class="owner-only"><button class="link-btn danger" data-action="delete-movement" data-id="${r.id}" type="button">Delete</button></td>
+                </tr>`).join('') : '<tr><td colspan="9"><div class="empty-state">No stock received in these dates.</div></td></tr>'}
             </tbody>
           </table>
         </div>
@@ -1826,25 +1837,20 @@
   document.getElementById('sidebar-close-btn').addEventListener('click', () => toggleSidebar(false));
   document.getElementById('sidebar-backdrop').addEventListener('click', () => toggleSidebar(false));
 
-  const roleSelect = document.getElementById('role-select');
-  roleSelect.value = state.role;
-  document.getElementById('role-hint').textContent = (ROLE_META[state.role] || ROLE_META.Owner).hint;
-  roleSelect.addEventListener('change', () => {
-    state.role = roleSelect.value;
-    localStorage.setItem('panwell_role', state.role);
-    document.getElementById('role-hint').textContent = (ROLE_META[state.role] || ROLE_META.Owner).hint;
-    toast(`Switched view to ${state.role}`);
-    if (state.role === 'Supervisor') navigate('machines');
-    else if (state.role === 'Storekeeper') navigate('inventory');
-    else navigate('dashboard');
-  });
-
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && !document.getElementById('modal-root').classList.contains('hidden')) {
       closeModal();
     }
   });
 
-  // Initial load
-  navigate('dashboard');
+  // manage.js signs the user in, then starts the app
+  window.Panwell = {
+    API, state, esc, fmtDate, toast, openModal, closeModal, showModalError, navigate,
+    reload: loadAndRenderCurrent,
+    start(user) {
+      state.role = user.role;
+      ROLE_META[user.role] = { ...ROLE_META[user.role], name: user.name };
+      navigate(user.role === 'Supervisor' ? 'machines' : user.role === 'Storekeeper' ? 'inventory' : 'dashboard');
+    }
+  };
 })();
