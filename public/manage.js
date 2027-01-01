@@ -114,12 +114,15 @@
         <button class="btn btn-primary" data-action="user-add" type="button">+ Add user</button>
       </div>
       <section class="card"><div class="table-wrap"><table class="data-table">
-        <thead><tr><th>Name</th><th>Username</th><th>Role</th><th>Status</th><th>Actions</th></tr></thead>
+        <thead><tr><th>Name</th><th>Email ID</th><th>Role</th><th>Status</th><th>Actions</th></tr></thead>
         <tbody>${userList.map(u => `
           <tr>
-            <td><strong>${esc(u.name)}</strong></td><td>${esc(u.username)}</td><td>${u.role}</td>
-            <td>${u.active ? 'Active' : 'Blocked'}</td>
-            <td><button class="link-btn" data-action="user-edit" data-id="${u.id}" type="button">Edit</button></td>
+            <td><strong>${esc(u.name)}</strong></td><td>${esc(u.username)}</td><td>${u.active === 2 ? `${u.role} (requested)` : u.role}</td>
+            <td>${u.active === 2 ? '<strong>Waiting for approval</strong>' : u.active ? 'Active' : 'Blocked'}</td>
+            <td><div class="row-links">
+              <button class="link-btn" data-action="user-edit" data-id="${u.id}" type="button">${u.active === 2 ? 'Approve' : 'Edit'}</button>
+              ${u.active === 2 ? `<button class="link-btn danger" data-action="delete-request" data-id="${u.id}" type="button">Reject</button>` : ''}
+            </div></td>
           </tr>`).join('')}
         </tbody>
       </table></div></section>`;
@@ -129,14 +132,14 @@
 
   function addUser() {
     formModal('Add user',
-      field('Full name', 'name') + field('Username (no spaces)', 'username') + choose('Role', 'role', ROLES, 'Supervisor') +
+      field('Full name', 'name') + field('Email ID', 'username', '', 'email') + choose('Role', 'role', ROLES, 'Supervisor') +
       field('Password (8 or more characters)', 'password', '', 'password', `required ${passwordExtra}`),
       values => API.send('POST', '/api/users', values));
   }
 
   function editUser(id) {
     const u = userList.find(x => x.id === Number(id));
-    formModal(`Edit ${u.username}`,
+    formModal(u.active === 2 ? `Approve ${u.username}? Choose a role` : `Edit ${u.username}`,
       field('Full name', 'name', u.name) + choose('Role', 'role', ROLES, u.role) +
       choose('Status', 'status', ['Active', 'Blocked'], u.active ? 'Active' : 'Blocked') +
       field('New password (leave empty to keep)', 'password', '', 'password', passwordExtra),
@@ -150,6 +153,7 @@
   const deletions = {
     'delete-order': ['/api/manage/orders/', 'Delete this order, its steps and materials? This cannot be undone.'],
     'delete-item': ['/api/manage/items/', 'Delete this item? This cannot be undone.'],
+    'delete-request': ['/api/users/', 'Reject and remove this request?'],
     'delete-movement': ['/api/manage/movements/', 'Delete this entry? The stock quantity will be corrected.']
   };
   document.addEventListener('click', async e => {
@@ -184,26 +188,35 @@
   P.screens = { orders: ordersScreen, users: usersScreen };
 
   // ---------- Sign in ----------
-  function showSignIn({ needsSetup, needsCode }) {
+  // mode: 'login', 'register' (ask for access) or 'setup' (first owner)
+  function showSignIn(me, mode = me.needsSetup ? 'setup' : 'login') {
+    document.querySelector('.signin')?.remove();
+    const creating = mode !== 'login';
+    const intro = { setup: 'Create the owner account. This is done only once.', register: 'Create your account. The owner has to approve it.', login: 'Sign in to continue.' };
     const box = document.createElement('div');
     box.className = 'signin';
     box.innerHTML = `
       <form class="card stack-form">
         <h1>Panwell Hydraulics</h1>
-        <p>${needsSetup ? 'Create the owner account. This is done only once.' : 'Sign in to continue.'}</p>
+        <p>${intro[mode]}</p>
         <div class="form-error hidden"></div>
-        ${needsSetup ? field('Your full name', 'name') : ''}
-        ${field('Username', 'username', '', 'text', 'required autocomplete="username" autocapitalize="none"')}
-        ${field(needsSetup ? 'Password (8 or more characters)' : 'Password', 'password', '', 'password', needsSetup ? `required ${passwordExtra}` : 'required autocomplete="current-password"')}
-        ${needsSetup && needsCode ? field('Setup code (your APP_PASSWORD)', 'code', '', 'password') : ''}
-        <button class="btn btn-primary btn-lg" type="submit">${needsSetup ? 'Create account' : 'Sign in'}</button>
+        ${creating ? field('Your full name', 'name') : ''}
+        ${field('Email ID', 'username', '', mode === 'login' ? 'text' : 'email', 'required autocomplete="username" autocapitalize="none"')}
+        ${field(creating ? 'Password (8 or more characters)' : 'Password', 'password', '', 'password', creating ? `required ${passwordExtra}` : 'required autocomplete="current-password"')}
+        ${mode === 'register' ? choose('Role', 'role', ['Supervisor', 'Storekeeper'], 'Supervisor') : ''}
+        ${mode === 'setup' && me.needsCode ? field('Setup code (your APP_PASSWORD)', 'code', '', 'password') : ''}
+        <button class="btn btn-primary btn-lg" type="submit">${creating ? 'Create account' : 'Sign in'}</button>
+        ${mode === 'setup' ? '' : `<button class="link-btn" type="button" data-switch>${creating ? 'Back to sign in' : 'New here? Create account'}</button>`}
       </form>`;
     document.body.appendChild(box);
+    box.querySelector('[data-switch]')?.addEventListener('click', () => showSignIn(me, creating ? 'login' : 'register'));
     box.querySelector('form').addEventListener('submit', async e => {
       e.preventDefault();
       try {
-        await API.send('POST', `/api/auth/${needsSetup ? 'setup' : 'login'}`, Object.fromEntries(new FormData(e.target).entries()));
-        window.location.reload();
+        await API.send('POST', `/api/auth/${mode}`, Object.fromEntries(new FormData(e.target).entries()));
+        if (mode !== 'register') return window.location.reload();
+        showSignIn(me, 'login');
+        toast('Account created. Ask the owner to approve it.');
       } catch (err) {
         const error = box.querySelector('.form-error');
         error.textContent = err.message;
@@ -224,5 +237,9 @@
     document.getElementById('user-name').textContent = me.user.name;
     document.getElementById('user-role').textContent = me.user.role;
     P.start(me.user);
+    if (me.user.role === 'Owner') {
+      const waiting = (await API.send('GET', '/api/users')).users.filter(u => u.active === 2).length;
+      if (waiting) toast(`${waiting} account request${waiting > 1 ? 's' : ''} waiting in Users & Backup`, 'warn');
+    }
   })();
 })();

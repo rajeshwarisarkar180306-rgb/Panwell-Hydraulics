@@ -40,7 +40,7 @@ function currentUser(req) {
 }
 
 function checkAccount({ username, name, role, password }) {
-  if (!/^[a-z0-9._-]{3,30}$/i.test(username || '')) return 'Username: 3 to 30 letters or numbers, without spaces.';
+  if (!/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(username || '') || username.length > 100) return 'Enter a valid email ID.';
   if (!String(name || '').trim()) return 'Enter the person\'s name.';
   if (!ROLES.includes(role)) return 'Choose a role.';
   if (String(password || '').length < 8) return 'Password must be at least 8 characters.';
@@ -99,6 +99,21 @@ async function handleAuth(req, res, pathname) {
     return sendJson(res, 201, { ok: true });
   }
 
+  // Anyone may ask for an account; it cannot sign in until an Owner approves it (active = 2)
+  if (pathname === '/api/auth/register') {
+    if (userCount(db) === 0) return sendError(res, 403, 'The owner account has to be created first.');
+    // The chosen role is only a request; the Owner confirms it on approval
+    const account = { ...body, role: body.role === 'Storekeeper' ? 'Storekeeper' : 'Supervisor' };
+    const problem = checkAccount(account);
+    if (problem) return sendError(res, 400, problem);
+    if (db.prepare('SELECT 1 FROM users WHERE username = ?').get(account.username)) return sendError(res, 400, 'This email ID already has an account.');
+    if (db.prepare('SELECT COUNT(*) AS c FROM users WHERE active = 2').get().c >= 20) {
+      return sendError(res, 429, 'Too many requests are waiting. Ask the owner to review them.');
+    }
+    db.prepare('UPDATE users SET active = 2 WHERE id = ?').run(createUser(db, account));
+    return sendJson(res, 201, { ok: true });
+  }
+
   if (pathname === '/api/auth/login') {
     const username = String(body.username || '').trim();
     const address = String(req.headers['x-forwarded-for'] || req.socket.remoteAddress).split(',').pop().trim();
@@ -107,13 +122,14 @@ async function handleAuth(req, res, pathname) {
     if (record && record.count >= 5 && record.until > Date.now()) {
       return sendError(res, 429, 'Too many wrong attempts. Try again in 5 minutes.');
     }
-    const user = db.prepare('SELECT * FROM users WHERE username = ? AND active = 1').get(username);
+    const user = db.prepare('SELECT * FROM users WHERE username = ? AND active > 0').get(username);
     if (!user || !sameText(hashPassword(String(body.password || ''), user.salt), user.pass_hash)) {
       const count = record && record.until > Date.now() ? record.count + 1 : 1;
       failures.set(key, { count, until: Date.now() + 5 * 60000 });
-      return sendError(res, 401, 'Wrong username or password.');
+      return sendError(res, 401, 'Wrong email ID or password.');
     }
     failures.delete(key);
+    if (user.active === 2) return sendError(res, 403, 'Your account is waiting for the owner\'s approval.');
     startSession(req, res, user.id);
     return sendJson(res, 200, { ok: true });
   }

@@ -132,12 +132,18 @@ function users(db, method, id, body, me) {
   if (method === 'POST' && !id) {
     const problem = auth.checkAccount(body);
     if (problem) refuse(problem);
-    if (db.prepare('SELECT 1 FROM users WHERE username = ?').get(body.username)) refuse('That username is taken.');
+    if (db.prepare('SELECT 1 FROM users WHERE username = ?').get(body.username)) refuse('This email ID already has an account.');
     auth.createUser(db, body);
     return { ok: true };
   }
   const user = db.prepare('SELECT * FROM users WHERE id = ?').get(id);
-  if (!user || method !== 'PATCH') refuse('User not found.');
+  if (!user) refuse('User not found.');
+  if (method === 'DELETE') {
+    if (user.active !== 2) refuse('Only a waiting request can be removed. Block the account instead.');
+    db.prepare('DELETE FROM users WHERE id = ?').run(id);
+    return { ok: true };
+  }
+  if (method !== 'PATCH') refuse('Not supported.');
   const name = String(body.name || '').trim() || user.name;
   const role = ['Owner', 'Supervisor', 'Storekeeper'].includes(body.role) ? body.role : user.role;
   const active = body.active === undefined ? user.active : (body.active ? 1 : 0);
